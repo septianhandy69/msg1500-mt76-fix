@@ -15,7 +15,8 @@ openwrt/mt76 issue #804 / commit `c368f51`:
 
 - `patches/0202-wifi-mt76-mt7615-fix-extpa-txpower.patch` – driver patch.
 - `.github/workflows/build-kmod.yml` – builds the kmod in GitHub Actions using
-  the official 25.12.6 SDK + `base` feed, then publishes `.apk` assets.
+  the official 25.12.6 SDK (mt76 from the core `package/kernel/mt76` tree),
+  then publishes `.apk` assets.
 - `scripts/apply-on-router.sh` – installs the kmod on the router and reloads
   Wi-Fi with automatic rollback.
 

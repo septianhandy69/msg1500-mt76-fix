@@ -33,20 +33,26 @@ jobs:
           mkdir -p sdk
           tar --zstd -xf openwrt-sdk-*.tar.zst -C sdk --strip-components=1
 
-      - name: Update base feed and apply mt76 patch
+      - name: Locate mt76 package and apply patch
         run: |
           set -e
           cd sdk
-          ./scripts/feeds update base
-          MT76_MAKEFILE="$(find feeds/base -type f -path '*/mt76/Makefile' | head -n1)"
-          echo "mt76 feed Makefile: $MT76_MAKEFILE"
+          # The SDK normally ships mt76 in the core tree (package/kernel/mt76).
+          MT76_MAKEFILE="$(find package -type f -path '*/kernel/mt76/Makefile' 2>/dev/null | head -n1)"
+          if [ -z "$MT76_MAKEFILE" ]; then
+            echo "mt76 not in core tree; trying feeds"
+            ./scripts/feeds update -a
+            ./scripts/feeds install -a
+            MT76_MAKEFILE="$(find package feeds -type f -path '*/kernel/mt76/Makefile' 2>/dev/null | head -n1)"
+          fi
+          echo "mt76 Makefile: $MT76_MAKEFILE"
           test -n "$MT76_MAKEFILE"
           MT76_DIR="$(dirname "$MT76_MAKEFILE")"
           mkdir -p "$MT76_DIR/patches"
           cp "$GITHUB_WORKSPACE"/patches/0202-*.patch "$MT76_DIR/patches/"
           sed -i '/^PKG_RELEASE:=/s/:=.*/:=4/' "$MT76_MAKEFILE"
+          echo "=== mt76 version after patch ==="
           grep -E '^PKG_(RELEASE|SOURCE_DATE|SOURCE_VERSION)' "$MT76_MAKEFILE"
-          ./scripts/feeds install -a
 
       - name: Seed target config
         run: |
