@@ -64,6 +64,10 @@ jobs:
           sed -i 's/^CONFIG_TARGET_ALL_PROFILES=y/# CONFIG_TARGET_ALL_PROFILES is not set/' .config
           sed -i '/^CONFIG_TARGET_DEVICE_ramips_mt7621_DEVICE_/d' .config
           sed -i '/^CONFIG_TARGET_DEVICE_PACKAGES_/d' .config
+          # Do NOT build every kmod / every non-shared package: that pulls in
+          # rustc+LLVM and erlang host builds and takes hours.
+          sed -i 's/^CONFIG_ALL_KMODS=y/# CONFIG_ALL_KMODS is not set/' .config
+          sed -i 's/^CONFIG_ALL_NONSHARED=y/# CONFIG_ALL_NONSHARED is not set/' .config
           cat >> .config <<'EOF'
           CONFIG_TARGET_DEVICE_ramips_mt7621_DEVICE_raisecom_msg1500-x-00=y
           CONFIG_PACKAGE_kmod-mt7615e=y
@@ -73,12 +77,17 @@ jobs:
           make defconfig
           echo "=== resolved target / packages ==="
           grep -E 'CONFIG_TARGET_(MULTI_PROFILE|ALL_PROFILES|DEVICE_ramips_mt7621_DEVICE_raisecom)|CONFIG_PACKAGE_kmod-mt7615' .config || true
+          echo "=== all/nonshared flags (must be unset) ==="
+          grep -E '^CONFIG_ALL|^# CONFIG_ALL' .config || true
 
       - name: Build packages
         run: |
           set -e
           cd sdk
-          make -j"$(nproc)" V=s
+          # Build only mac80211 (kernel dependency) + mt76 (patched driver).
+          # A full `make` rebuilds all-kmods/non-shared packages and takes hours.
+          make -j"$(nproc)" package/kernel/mac80211/compile V=s
+          make -j"$(nproc)" package/kernel/mt76/compile V=s
 
       - name: Collect .apk artifacts
         run: |
@@ -105,7 +114,6 @@ jobs:
           if-no-files-found: error
 
       - name: Publish release assets
-        if: github.event_name == 'workflow_dispatch'
         uses: softprops/action-gh-release@v2
         with:
           tag_name: kmod-extpa-r4
