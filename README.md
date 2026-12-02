@@ -50,8 +50,8 @@ From Termux, with the file downloaded on the phone:
 
 ```sh
 termux-setup-storage
-sshpass -p 'indonesia' scp ~/storage/downloads/kmod-mt7615-common.apk root@192.168.120.1:/tmp/
-sshpass -p 'indonesia' scp scripts/apply-on-router.sh root@192.168.120.1:/tmp/
+sshpass -p '<router-password>' scp ~/storage/downloads/kmod-mt7615-common.apk root@192.168.120.1:/tmp/
+sshpass -p '<router-password>' scp scripts/apply-on-router.sh root@192.168.120.1:/tmp/
 ```
 
 Or, if the repo is public, let the router download it directly:
