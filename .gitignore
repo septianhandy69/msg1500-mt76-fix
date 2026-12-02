@@ -1,0 +1,6 @@
+sdk/
+src/
+out/
+release/
+*.tar.zst
+*.apk

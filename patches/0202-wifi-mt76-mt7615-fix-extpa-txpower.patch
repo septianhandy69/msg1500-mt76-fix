@@ -1,0 +1,33 @@
+diff --git a/mt7615/eeprom.c b/mt7615/eeprom.c
+index d6828e1..e55456f 100644
+--- a/mt7615/eeprom.c
++++ b/mt7615/eeprom.c
+@@ -204,15 +204,6 @@ int mt7615_eeprom_get_target_power_index(struct mt7615_dev *dev,
+ 	if (chain_idx > 3)
+ 		return -EINVAL;
+ 
+-	/* TSSI disabled */
+-	if (mt7615_ext_pa_enabled(dev, chan->band)) {
+-		if (chan->band == NL80211_BAND_2GHZ)
+-			return MT_EE_EXT_PA_2G_TARGET_POWER;
+-		else
+-			return MT_EE_EXT_PA_5G_TARGET_POWER;
+-	}
+-
+-	/* TSSI enabled */
+ 	if (chan->band == NL80211_BAND_2GHZ) {
+ 		index = MT_EE_TX0_2G_TARGET_POWER + chain_idx * 6;
+ 	} else {
+diff --git a/mt7615/init.c b/mt7615/init.c
+index e437e08..d46f4fa 100644
+--- a/mt7615/init.c
++++ b/mt7615/init.c
+@@ -284,7 +284,7 @@ void mt7615_init_txpower(struct mt7615_dev *dev,
+ 	    (MT_EE_RATE_POWER_EN | MT_EE_RATE_POWER_SIGN))
+ 		delta += rate_val & MT_EE_RATE_POWER_MASK;
+ 
+-	if (!is_mt7663(&dev->mt76) && mt7615_ext_pa_enabled(dev, band))
++	if (!is_mt7663(&dev->mt76) && !mt7615_ext_pa_enabled(dev, band))
+ 		target_chains = 1;
+ 	else
+ 		target_chains = n_chains;
