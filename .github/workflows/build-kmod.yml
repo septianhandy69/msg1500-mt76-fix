@@ -61,46 +61,114 @@ jobs:
           # Start from the official 25.12.6 build config so the kernel config
           # (and therefore the kmod's kernel dependency hash) matches exactly.
           cp "$GITHUB_WORKSPACE/config.buildinfo" .config
-          sed -i 's/^CONFIG_TARGET_ALL_PROFILES=y/# CONFIG_TARGET_ALL_PROFILES is not set/' .config
+          # Build ONE device, not the buildbot's all-profiles/all-packages set.
+          # BUILDBOT/ALL_* re-enable the full package+kmod world (rust, erlang,
+          # LLVM host builds) which is hours of work.
+          for sym in \
+            CONFIG_TARGET_ALL_PROFILES \
+            CONFIG_TARGET_PER_DEVICE_ROOTFS \
+            CONFIG_BUILDBOT \
+            CONFIG_ALL \
+            CONFIG_ALL_KMODS \
+            CONFIG_ALL_NONSHARED; do
+            sed -i "s/^${sym}=y/# ${sym} is not set/" .config
+          done
           sed -i '/^CONFIG_TARGET_DEVICE_ramips_mt7621_DEVICE_/d' .config
           sed -i '/^CONFIG_TARGET_DEVICE_PACKAGES_/d' .config
-          # Do NOT build every kmod / every non-shared package: that pulls in
-          # rustc+LLVM and erlang host builds and takes hours.
-          sed -i 's/^CONFIG_ALL_KMODS=y/# CONFIG_ALL_KMODS is not set/' .config
-          sed -i 's/^CONFIG_ALL_NONSHARED=y/# CONFIG_ALL_NONSHARED is not set/' .config
           cat >> .config <<'EOF'
           CONFIG_TARGET_DEVICE_ramips_mt7621_DEVICE_raisecom_msg1500-x-00=y
           CONFIG_PACKAGE_kmod-mt7615e=y
           CONFIG_PACKAGE_kmod-mt7615-common=y
           CONFIG_PACKAGE_kmod-mt7615-firmware=y
+          # CONFIG_TARGET_ALL_PROFILES is not set
+          # CONFIG_BUILDBOT is not set
+          # CONFIG_TARGET_PER_DEVICE_ROOTFS is not set
+          # CONFIG_ALL is not set
+          # CONFIG_ALL_KMODS is not set
+          # CONFIG_ALL_NONSHARED is not set
           EOF
           make defconfig
+          # Force once more (defconfig may restore defaults); do not rerun it.
+          for sym in \
+            CONFIG_TARGET_ALL_PROFILES \
+            CONFIG_BUILDBOT \
+            CONFIG_ALL \
+            CONFIG_ALL_KMODS \
+            CONFIG_ALL_NONSHARED; do
+            sed -i "s/^${sym}=y/# ${sym} is not set/" .config
+          done
           echo "=== resolved target / packages ==="
           grep -E 'CONFIG_TARGET_(MULTI_PROFILE|ALL_PROFILES|DEVICE_ramips_mt7621_DEVICE_raisecom)|CONFIG_PACKAGE_kmod-mt7615' .config || true
-          echo "=== all/nonshared flags (must be unset) ==="
-          grep -E '^CONFIG_ALL|^# CONFIG_ALL' .config || true
+          echo "=== build-all flags (must be unset) ==="
+          for sym in CONFIG_ALL CONFIG_ALL_KMODS CONFIG_ALL_NONSHARED CONFIG_TARGET_ALL_PROFILES CONFIG_BUILDBOT; do
+            if grep -q "^${sym}=y" .config; then
+              echo "ERROR: ${sym}=y still enabled; refusing full-world build"
+              exit 1
+            fi
+            grep -E "^# ${sym} is not set|^${sym}=n" .config || echo "WARN: ${sym} not explicitly disabled"
+          done
 
       - name: Build packages
         run: |
           set -e
           cd sdk
-          find_pkg_dir() {
-            local name="$1" d
-            d="$(find -L package/feeds -type f -path "*/kernel/$name/Makefile" 2>/dev/null | head -n1)"
-            [ -n "$d" ] || d="$(find -L package -type f -path "*/kernel/$name/Makefile" 2>/dev/null | head -n1)"
-            [ -n "$d" ] || d="$(find -L feeds -type f -path "*/kernel/$name/Makefile" 2>/dev/null | head -n1)"
-            [ -n "$d" ] && dirname "$d"
+          echo "=== feed package dirs ==="
+          ls -la package/feeds/base/kernel 2>&1 | head -10 || true
+          find -L package/feeds -maxdepth 5 -type f -path '*/kernel/mac80211/Makefile' 2>/dev/null | head -5 || true
+          try_target() {
+            local t="$1" log="/tmp/try-target.log"
+            echo "==> make $t"
+            if make -j"$(nproc)" "$t" V=s >"$log" 2>&1; then
+              echo "OK: $t"
+              tail -5 "$log"
+              return 0
+            fi
+            if grep -q "No rule to make target" "$log"; then
+              echo "NO-RULE: $t"
+              return 2
+            fi
+            echo "FAILED: $t"
+            tail -80 "$log"
+            return 1
           }
-          MAC80211_DIR="$(find_pkg_dir mac80211 || true)"
-          MT76_DIR="$(find_pkg_dir mt76 || true)"
-          echo "MAC80211_DIR=$MAC80211_DIR"
-          echo "MT76_DIR=$MT76_DIR"
-          test -n "$MAC80211_DIR"
-          test -n "$MT76_DIR"
-          # Build only mac80211 (kernel dependency) + mt76 (patched driver).
-          # A full `make` rebuilds all-kmods/non-shared packages and takes hours.
-          make -j"$(nproc)" "$MAC80211_DIR/compile" V=s
-          make -j"$(nproc)" "$MT76_DIR/compile" V=s
+          try_group() {
+            local t r
+            for t in "$@"; do
+              set +e
+              try_target "$t"; r=$?
+              set -e
+              [ "$r" -eq 0 ] && return 0
+              [ "$r" -eq 1 ] && return 1
+            done
+            return 2
+          }
+          # mac80211 is needed for the mt76 headers/backports.
+          set +e
+          try_group \
+            "package/feeds/base/kernel/mac80211/compile" \
+            "package/kernel/mac80211/compile" \
+            "feeds/base/kernel/mac80211/compile"
+          R=$?
+          set -e
+          if [ "$R" -eq 1 ]; then exit 1; fi
+          if [ "$R" -eq 2 ]; then
+            echo "mac80211 target not found; falling back to make world"
+            make -j"$(nproc)" V=s
+            exit 0
+          fi
+          # mt76 (patched driver).
+          set +e
+          try_group \
+            "package/feeds/base/kernel/mt76/compile" \
+            "package/kernel/mt76/compile" \
+            "feeds/base/kernel/mt76/compile"
+          R=$?
+          set -e
+          if [ "$R" -eq 1 ]; then exit 1; fi
+          if [ "$R" -eq 2 ]; then
+            echo "mt76 target not found; falling back to make world"
+            make -j"$(nproc)" V=s
+          fi
 
       - name: Collect .apk artifacts
         run: |
