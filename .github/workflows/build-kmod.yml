@@ -84,10 +84,23 @@ jobs:
         run: |
           set -e
           cd sdk
+          find_pkg_dir() {
+            local name="$1" d
+            d="$(find -L package/feeds -type f -path "*/kernel/$name/Makefile" 2>/dev/null | head -n1)"
+            [ -n "$d" ] || d="$(find -L package -type f -path "*/kernel/$name/Makefile" 2>/dev/null | head -n1)"
+            [ -n "$d" ] || d="$(find -L feeds -type f -path "*/kernel/$name/Makefile" 2>/dev/null | head -n1)"
+            [ -n "$d" ] && dirname "$d"
+          }
+          MAC80211_DIR="$(find_pkg_dir mac80211 || true)"
+          MT76_DIR="$(find_pkg_dir mt76 || true)"
+          echo "MAC80211_DIR=$MAC80211_DIR"
+          echo "MT76_DIR=$MT76_DIR"
+          test -n "$MAC80211_DIR"
+          test -n "$MT76_DIR"
           # Build only mac80211 (kernel dependency) + mt76 (patched driver).
           # A full `make` rebuilds all-kmods/non-shared packages and takes hours.
-          make -j"$(nproc)" package/kernel/mac80211/compile V=s
-          make -j"$(nproc)" package/kernel/mt76/compile V=s
+          make -j"$(nproc)" "$MAC80211_DIR/compile" V=s
+          make -j"$(nproc)" "$MT76_DIR/compile" V=s
 
       - name: Collect .apk artifacts
         run: |
